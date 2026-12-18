@@ -1,0 +1,35 @@
+name: Gerar instalador do PC
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 1) servidor do Jarvis (Python) vira um .exe
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyinstaller pyautogui psutil pillow
+      - run: pyinstaller --noconfirm --onedir --name jarvis-server jarvis.py
+
+      # 2) icone do Windows (.ico) gerado a partir do icon.png
+      - name: Criar icone
+        shell: bash
+        run: |
+          mkdir -p build
+          python -c "from PIL import Image; Image.open('icon.png').save('build/icon.ico', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
+
+      # 3) app (Electron) + instalador
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm run dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-PC-Instalador
+          path: dist-app/Jarvis-Setup.exe
