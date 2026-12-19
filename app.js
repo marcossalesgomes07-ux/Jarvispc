@@ -1,4 +1,5 @@
 import { sphere } from './sphere.js';
+import { palmas } from './palmas.js';
 import { cmd, get, reset, tts, salvarChave } from './api.js';
 
 const $ = s => document.querySelector(s);
@@ -164,6 +165,7 @@ const V = {
   },
   config: el => {
     const p = h('div', 'pg'), g = h('div', 'grid'), resumo = h('p', 'sub', 'Carregando…'), cards = {};
+    const VOZES = [['Daniel · britânica formal (a mais Jarvis)', 'onwK4e9ZLuTAKqWW03F9'], ['George · britânica calorosa', 'JBFqnCBsd6RMkjVDRZzb']];
     const SV = [
       ['groq', 'Groq · IA rápida e grátis', 'gsk_...', 'console.groq.com/keys'],
       ['gemini', 'Gemini · IA grátis (reserva)', 'AIza...', 'aistudio.google.com/apikey'],
@@ -180,6 +182,7 @@ const V = {
       const run = async v => { bs.forEach(b => b.disabled = true); msg.textContent = 'Testando…'; try { const r = await salvarChave(k, v); msg.textContent = r.msg; if (r.ok) { inp.value = ''; semEleven = 0; } await load(); } catch (e) { msg.textContent = e.message; } bs.forEach(b => b.disabled = false); };
       c.onsubmit = e => { e.preventDefault(); inp.value.trim() ? run(inp.value) : msg.textContent = 'Cole o valor primeiro.'; };
       if (bs[1]) bs[1].onclick = () => run('');
+      if (k === 'voz_id') VOZES.forEach(([nome, id]) => { const b = h('button', 'btn off', nome); b.type = 'button'; b.onclick = () => run(id); c.querySelector('.cb').append(b); });
       g.append(c);
     });
     load();
@@ -188,6 +191,14 @@ const V = {
     b.onclick = () => { disc = !disc; localStorage.setItem('jv_disc', JSON.stringify(disc)); sync(); };
     r.onclick = () => { reset(); say('Senha apagada. Será pedida no próximo comando.'); };
     a.append(b); d.append(r); const g2 = h('div', 'grid'); g2.append(a, d);
+    const pl = h('div', 'card ky', '<h3>Duas palmas</h3><span class="st"></span><p class="st">Bata duas palmas e o Jarvis executa o comando abaixo no PC. Usa o microfone deste aparelho (no celular, o app precisa ficar aberto).</p><input aria-label="Comando das palmas"><div class="cb"><button class="btn"></button></div><p class="st msg"></p>');
+    const pin = pl.querySelector('input'), pb = pl.querySelector('.btn'), pst = pl.querySelector('.st');
+    pin.value = cmdPalmas();
+    const salvaCmd = () => localStorage.setItem('jv_palmas_cmd', JSON.stringify(pin.value.trim() || 'tocar AC/DC Back In Black official video no pc'));
+    const ps = () => { pb.textContent = palmasOn ? 'Desativar' : 'Ativar'; pst.textContent = palmasOn ? '● Ouvindo palmas' : '○ Desativado'; pst.classList.toggle('on', palmasOn); };
+    pin.onchange = salvaCmd; ps();
+    pb.onclick = async () => { salvaCmd(); await setPalmas(!palmasOn); ps(); };
+    g2.append(pl);
     if (window.Desktop) { const dc = h('div', 'card', '<h3>Iniciar com o Windows</h3><p style="color:var(--dm)">O Jarvis abre sozinho quando você liga o PC e fica na bandeja. Atalho para recolher/expandir: Ctrl+Alt+J.</p>'), db = h('button', 'btn'); const ds = on => db.textContent = on ? 'Ativado' : 'Desativado'; Desktop.autoStart().then(ds); db.onclick = () => Desktop.autoStart().then(a => Desktop.setAutoStart(!a)).then(ds); dc.append(db); g2.append(dc); }
     if (window.Android) { const ap = h('div', 'card', `<h3>Endereço do PC (app)</h3><p style="color:var(--dm)">${Android.endereco()}</p>`), ab = h('button', 'btn', 'Trocar endereço'); ab.onclick = () => Android.mudarEndereco(); ap.append(ab); g2.append(ap); }
     p.append(h('h2', '', 'Chaves de API'), resumo, g, h('h2', '', 'Geral'), g2); el.append(p);
@@ -222,7 +233,23 @@ function ouvir() {
   rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { always = false; sync(); say('O navegador bloqueou o microfone nesta conexão (http). Use localhost no PC ou o app nativo.'); } };
   rec.start();
 }
-$('#mic').onclick = () => { if (window.Desktop) return say('Neste app do PC não há reconhecimento de voz. Digite aqui ou fale pelo app do celular.'); if (window.Android) { always = !always; sync(); state(rest()); Android.ouvirSempre(always); return; } if (!SR) return say('Este navegador não tem reconhecimento de voz.'); always = !always; sync(); always ? ouvir() : rec && rec.stop(); };
+// ---------- Duas palmas ----------
+let palmasOn = false;
+const cmdPalmas = () => ls('jv_palmas_cmd', 'tocar AC/DC Back In Black official video no pc');
+const onPalmas = () => { logs.push(['voce', '👏👏']); say('Com prazer, senhor.'); send(cmdPalmas()); };
+const erroPalmas = m => { palmasOn = false; localStorage.setItem('jv_palmas', 'false'); say(m); };
+const detector = palmas(onPalmas, erroPalmas);
+async function setPalmas(on) {
+  if (on && always) $('#mic').click();                      // o microfone é de um só: desliga o "ouvir sempre"
+  if (window.Android) { Android.palmas(on); palmasOn = on; }   // no app do celular, a detecção roda no Java
+  else if (on) palmasOn = await detector.ligar();
+  else { detector.desligar(); palmasOn = false; }
+  localStorage.setItem('jv_palmas', JSON.stringify(palmasOn));
+  return palmasOn;
+}
+window.__palmas = onPalmas;            // chamado pelo app Android ao detectar
+window.__erroPalmas = erroPalmas;
+$('#mic').onclick = () => { if (palmasOn && !always) setPalmas(false); if (window.Desktop) return say('Neste app do PC não há reconhecimento de voz. Digite aqui ou fale pelo app do celular.'); if (window.Android) { always = !always; sync(); state(rest()); Android.ouvirSempre(always); return; } if (!SR) return say('Este navegador não tem reconhecimento de voz.'); always = !always; sync(); always ? ouvir() : rec && rec.stop(); };
 sync();
 const vzSync = () => $('#vz').textContent = voz ? 'Voz ligada' : 'Voz desligada';
 $('#vz').onclick = () => { voz = !voz; localStorage.setItem('jv_voz', JSON.stringify(voz)); semEleven = 0; if (!voz) pararFala(); vzSync(); };
@@ -237,3 +264,4 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && dis
 const clk = () => $('#clock').textContent = new Date().toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 clk(); setInterval(clk, 30000);
 go('jarvis');
+if (ls('jv_palmas', false)) setPalmas(true);   // lembra se as palmas estavam ligadas

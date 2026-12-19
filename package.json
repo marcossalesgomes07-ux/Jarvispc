@@ -15,13 +15,41 @@
   "build": {
     "appId": "com.jarvis.desktop",
     "productName": "Jarvis",
-    "directories": { "output": "dist-app", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "icon.png"],
-    "extraResources": [
-      { "from": ".", "to": "web", "filter": ["index.html", "hud.css", "app.js", "api.js", "sphere.js"] },
-      { "from": "dist/jarvis-server", "to": "jarvis-server" }
+    "directories": {
+      "output": "dist-app",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.png"
     ],
-    "win": { "target": "nsis", "icon": "build/icon.ico" },
-    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "Jarvis-Setup.${ext}" }
+    "extraResources": [
+      {
+        "from": ".",
+        "to": "web",
+        "filter": [
+          "index.html",
+          "hud.css",
+          "app.js",
+          "api.js",
+          "sphere.js",
+          "palmas.js"
+        ]
+      },
+      {
+        "from": "dist/jarvis-server",
+        "to": "jarvis-server"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Jarvis-Setup.${ext}"
+    }
   }
 }

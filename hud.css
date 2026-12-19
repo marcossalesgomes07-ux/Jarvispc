@@ -29,7 +29,7 @@ main{position:relative;display:flex;flex-direction:column;height:100vh;height:10
 .hrs em,.ps em,.ms em{font-style:normal;color:var(--dm);font-size:12px}
 .nw{font-size:18px;line-height:1.35;min-height:72px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;color:var(--dm)}
-.cb{display:flex;gap:6px}
+.cb{display:flex;gap:6px;flex-wrap:wrap}
 .ib{width:38px;height:38px;border-radius:50%;border:1px solid var(--ln);display:grid;place-items:center;transition:.2s}
 .ib:hover{border-color:var(--c);color:var(--c)}
 .btn{border:1px solid var(--c);color:var(--c);border-radius:10px;padding:9px 16px;transition:.2s}

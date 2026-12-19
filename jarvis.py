@@ -61,7 +61,7 @@ MODELO_GROQ = "openai/gpt-oss-20b"  # se sumir, o Jarvis acha outro sozinho
 # VOZ: ElevenLabs. Crie a chave em https://elevenlabs.io (Developers > API Keys) e digite no Jarvis:
 #   chave voz SUA_CHAVE        (sem chave, ele usa a voz do navegador)
 CHAVE_ELEVEN = os.environ.get("ELEVENLABS_API_KEY", "")
-VOZ_ID = "nPczCjzI2devNBz1zQrb"      # voz "Brian" (grave, estilo Jarvis). Troque pelo ID de outra voz se quiser
+VOZ_ID = "onwK4e9ZLuTAKqWW03F9"      # voz "Daniel" (britânica, formal: a mais próxima do J.A.R.V.I.S. do cinema)
 MODELO_VOZ = "eleven_flash_v2_5"      # rápido e fala português; se falhar, tenta eleven_multilingual_v2
 
 # Também grátis, um pouco mais lento: Gemini. Crie em https://aistudio.google.com/apikey (ou use a
@@ -181,9 +181,25 @@ def midia(acao):
     return {"play": "Play/pausa.", "proxima": "Próxima faixa.", "anterior": "Faixa anterior."}[acao]
 
 
+def _primeiro_video(termo):
+    pagina = _requisitar("GET", "https://www.youtube.com/results?search_query=" + quote_plus(termo), None,
+                         {"User-Agent": "Mozilla/5.0", "Accept-Language": "pt-BR,pt;q=0.9",
+                          "Cookie": "CONSENT=YES+1"}, 8).decode("utf-8", "ignore")
+    ids = (re.findall(r'"videoRenderer":\{"videoId":"([\w-]{11})"', pagina)
+           or re.findall(r'"videoId":"([\w-]{11})"', pagina))
+    return ids[0] if ids else None
+
+
 def tocar(termo):
+    try:
+        vid = _primeiro_video(termo)
+    except Exception:
+        vid = None
+    if vid:
+        webbrowser.open(f"https://www.youtube.com/watch?v={vid}")
+        return f"Tocando '{termo}' no YouTube."
     webbrowser.open(f"https://www.youtube.com/results?search_query={quote_plus(termo)}")
-    return f"Procurando '{termo}' no YouTube."
+    return f"Não achei o vídeo direto; abri a busca de '{termo}'."
 
 
 def volume_definir(n):
@@ -486,7 +502,8 @@ def _eleven_tts(texto):
         try:
             audio = _requisitar(
                 "POST", f"https://api.elevenlabs.io/v1/text-to-speech/{VOZ_ID}?output_format=mp3_44100_64",
-                json.dumps({"text": texto[:400], "model_id": modelo}).encode(),
+                json.dumps({"text": texto[:400], "model_id": modelo,
+                            "voice_settings": {"stability": 0.6, "similarity_boost": 0.8, "style": 0.1, "use_speaker_boost": True}}).encode(),
                 {"xi-api-key": CHAVE_ELEVEN, "content-type": "application/json",
                  "accept": "audio/mpeg", "User-Agent": "Jarvis/1.0"}, 20)
             MODELO_VOZ = modelo
@@ -538,6 +555,13 @@ def definir_chave_claude(chave):
 V_ABRIR = r"(?:abrir|abre|abra)"
 REGRAS = [
     (r"^(?:ajuda|help|comandos)$", lambda: AJUDA),
+    (r"^(?:oi|ola|e ai|eai|opa|salve|hey|jarvis|bom dia|boa tarde|boa noite)[!. ]*$", lambda: "Olá, senhor. Em que posso ajudar?"),
+    (r"^(?:quem e voce|quem e vc|qual (?:e )?(?:o )?seu nome|se apresente|o que voce e)[?!. ]*$",
+     lambda: "Sou o J.A.R.V.I.S., seu assistente pessoal. Controlo o seu PC, respondo perguntas e pesquiso na web quando preciso."),
+    (r"^(?:como voce esta|como vc esta|tudo bem|como vai|td bem)[?!. ]*$", lambda: "Todos os sistemas operando normalmente, senhor. E o senhor?"),
+    (r"^(?:obrigado|obrigada|valeu|brigado|muito obrigado)[!. ]*$", lambda: "Sempre às ordens, senhor."),
+    (r"^(?:o que voce faz|o que voce sabe fazer|o que posso pedir)[?!. ]*$", lambda: AJUDA),
+    (r"^(?:testar ia|testar a ia|testar cerebro|diagnostico)$", lambda: diagnostico_ia()),
     (r"^(?:remover|apagar|tirar)\s+chave\s+voz$", remover_chave_voz),
     (r"^chave\s+voz\s+(\S+)$", definir_chave_voz),
     (r"^(?:remover|apagar|tirar)\s+chave$", remover_chave),
@@ -678,7 +702,7 @@ def _achar_modelo_flash(base):
     return sorted(flash)[-1]
 
 
-def _gemini(sistema, texto):
+def _gemini(sistema, texto, json_mode=True):
     global MODELO_GEMINI
     base = "https://generativelanguage.googleapis.com/v1beta/models"
     cab = {"x-goog-api-key": CHAVE_GEMINI, "content-type": "application/json"}
@@ -686,7 +710,7 @@ def _gemini(sistema, texto):
         "systemInstruction": {"parts": [{"text": sistema}]},
         "contents": [{"role": "user", "parts": [{"text": texto}]}],
         "generationConfig": {
-            "responseMimeType": "application/json",
+            **({"responseMimeType": "application/json"} if json_mode else {}),
             "maxOutputTokens": 600,
             "thinkingConfig": {"thinkingBudget": 0},  # sem "pensar" = bem mais rápido
         },
@@ -781,12 +805,13 @@ def _json(bruto):
 
 
 # ---------- Busca na web (para fatos atuais) ----------
-def _groq_chat(modelo, sistema, texto):
+def _groq_chat(modelo, sistema, texto, extra=None):
     cab = {"Authorization": f"Bearer {CHAVE_GROQ}", "content-type": "application/json",
            "User-Agent": "Jarvis/1.0"}
     resp = _post_json("https://api.groq.com/openai/v1/chat/completions", {
         "model": modelo, "temperature": 0.2, "max_tokens": 800,
         "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": texto}],
+        **(extra or {}),
     }, cab, timeout=40)
     return resp["choices"][0]["message"]["content"].strip()
 
@@ -840,32 +865,70 @@ RECUSAS = ("nao sei", "nao tenho acesso", "nao consigo saber", "nao tenho inform
            "tempo real", "meu conhecimento", "nao posso saber", "nao tenho como")
 
 
+PERSONA = ("Você é o J.A.R.V.I.S., assistente pessoal: educado, calmo, eficiente e levemente irônico, como nos filmes. "
+           "Trate o usuário por 'senhor'. Respostas curtas (1 a 3 frases), em português do Brasil.")
+
+
+def _json_seguro(bruto):
+    try:
+        return json.loads(bruto[bruto.find("{"): bruto.rfind("}") + 1])
+    except Exception:
+        return None
+
+
+def _ia_texto(sistema, texto):
+    """Pergunta à IA e recebe texto livre (sem JSON)."""
+    if CHAVE_GROQ:
+        try:
+            return _groq_chat(MODELO_GROQ, sistema, texto, {"reasoning_effort": "low"})
+        except urllib.error.HTTPError as e:
+            if e.code != 400:
+                raise
+            return _groq_chat(MODELO_GROQ, sistema, texto)
+    if CHAVE_GEMINI:
+        return _gemini(sistema, texto, json_mode=False)
+    return _claude(sistema, texto)
+
+
+def conversar(texto):
+    hoje = datetime.date.today().strftime("%d/%m/%Y")
+    return _ia_texto(f"{PERSONA} Hoje é {hoje}.", texto).strip()
+
+
 def cerebro(texto: str) -> str:
     hoje = datetime.date.today().strftime("%d/%m/%Y")
     sistema = (
-        f"Você é o Jarvis, assistente de um PC Windows. Hoje é {hoje}. "
+        f"{PERSONA} Hoje é {hoje}. Você também controla um PC Windows. "
         'Responda SEMPRE e APENAS com JSON puro, sem markdown: {"comandos": [], "fala": "", "buscar": ""}. '
         "'comandos': lista (pode ser vazia) de comandos EXATOS da lista abaixo, executados em ordem. "
-        "'fala': frase curta em português para o usuário. "
-        "'buscar': se a pergunta depender de fatos atuais ou recentes (esportes, resultados, campeões, "
-        "notícias, preços, cotações, quem ocupa um cargo hoje, lançamentos), escreva aqui a pergunta "
-        "reescrita para busca na web e deixe 'fala' vazia. NUNCA diga que não sabe nem que não tem acesso "
-        "à internet: use 'buscar'. Conhecimento estável (ciência, história antiga, definições) responda "
-        "direto em 'fala'. Nunca invente comandos fora da lista.\n\n" + AJUDA
+        "'fala': sua resposta ao usuário. É OBRIGATÓRIA sempre que 'buscar' estiver vazio: perguntas simples, "
+        "conversa, contas, explicações e piadas você mesmo responde. "
+        "'buscar': SOMENTE para fatos atuais ou recentes (esportes, resultados, campeões, notícias, preços, "
+        "cotações, quem ocupa um cargo hoje, lançamentos): escreva a pergunta para busca na web e deixe 'fala' vazia. "
+        "Nunca diga que não sabe nem que não tem acesso à internet. Nunca invente comandos fora da lista.\n\n" + AJUDA
     )
     t0 = time.time()
-    dados = _json(_ia_bruto(sistema, texto))
+    bruto = _ia_bruto(sistema, texto)
     print(f"[IA respondeu em {time.time() - t0:.1f}s]")
+    dados = _json_seguro(bruto)
+    if dados is None:                       # a IA respondeu em texto puro: usa como resposta
+        dados = {"fala": (bruto or "").strip()}
 
-    fala = (dados.get("fala") or "").strip()
-    cmds = dados.get("comandos") or []
-    pergunta = (dados.get("buscar") or "").strip()
+    fala = str(dados.get("fala") or "").strip()
+    cmds = [c for c in (dados.get("comandos") or []) if isinstance(c, str)]
+    pergunta = str(dados.get("buscar") or "").strip()
     if not pergunta and not cmds and any(k in sem_acento(fala).lower() for k in RECUSAS):
-        pergunta = texto  # a IA se recusou: tenta pesquisar na web
+        pergunta = texto                    # a IA se recusou: tenta pesquisar na web
     if pergunta:
         t0 = time.time()
-        fala = buscar_web(pergunta)
-        print(f"[busca na web em {time.time() - t0:.1f}s]")
+        try:
+            fala = buscar_web(pergunta)
+            print(f"[busca na web em {time.time() - t0:.1f}s]")
+        except Exception as e:
+            print(f"[busca falhou: {type(e).__name__}] respondendo sem busca")
+            fala = conversar(texto)
+    elif not fala and not cmds:             # resposta vazia: pergunta direto, em texto livre
+        fala = conversar(texto)
 
     partes = [fala]
     for cmd in cmds:
@@ -875,7 +938,28 @@ def cerebro(texto: str) -> str:
         r = executar(cmd, ia=False)
         if r:
             partes.append(r)
-    return "\n".join(p for p in partes if p)
+    return "\n".join(p for p in partes if p) or "Perdão, senhor, não consegui formular uma resposta."
+
+
+def diagnostico_ia():
+    if not TEM_IA:
+        return "Nenhuma IA configurada. Vá em Configurações > Chaves de API, ou digite: chave gsk_SUA_CHAVE"
+    nome = "Groq" if CHAVE_GROQ else "Gemini" if CHAVE_GEMINI else "Claude"
+    modelo = {"Groq": MODELO_GROQ, "Gemini": MODELO_GEMINI, "Claude": MODELO_IA}[nome]
+    linhas = [f"IA em uso: {nome} ({modelo})"]
+    for rotulo, fn in (("Conversa", lambda: conversar("Responda apenas: sistemas operando.")),
+                       ("JSON", lambda: _ia_bruto('Responda só com o JSON {"ok": true}', "teste")),
+                       ("Busca na web", lambda: _requisitar("GET", "https://html.duckduckgo.com/html/?q=teste", None,
+                                                            {"User-Agent": "Mozilla/5.0"}, 6)[:1] and "conectou")):
+        t0 = time.time()
+        try:
+            r = fn()
+            linhas.append(f"{rotulo}: OK em {time.time() - t0:.1f}s -> {str(r).strip()[:50]}")
+        except urllib.error.HTTPError as e:
+            linhas.append(f"{rotulo}: ERRO {_erro_http(e)}")
+        except Exception as e:
+            linhas.append(f"{rotulo}: ERRO {type(e).__name__}: {e}")
+    return "\n".join(linhas)
 
 
 # ================= API PARA A INTERFACE =================
